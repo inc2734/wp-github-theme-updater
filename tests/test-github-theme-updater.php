@@ -288,6 +288,39 @@ class GitHub_Theme_Updater_Test extends WP_UnitTestCase {
 	/**
 	 * @test
 	 */
+	public function retrieves_the_stylesheet_relative_to_the_repository() {
+		$requests = array();
+		add_filter(
+			'pre_http_request',
+			static function ( $pre, $args, $url ) use ( &$requests ) {
+				$requests[] = $url;
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => wp_json_encode( array( 'content' => base64_encode( "/*\nRequires at least: 7.2\n*/" ) ) ),
+				);
+			},
+			PHP_INT_MAX, 3
+		);
+		foreach ( array( 'bundle', 'bundle/example' ) as $slug ) {
+			$model = new Inc2734\WP_GitHub_Theme_Updater\App\Model\GitHubRepositoryContent( $slug, 'owner', 'repo' );
+			foreach ( array( null, 'v2.0', null, 'v2.0' ) as $ref ) {
+				$this->assertSame( '7.2', $model->get_headers( $ref )['RequiresWP'] );
+			}
+		}
+		$this->assertSame(
+			array(
+				'https://api.github.com/repos/owner/repo/contents/style.css',
+				'https://api.github.com/repos/owner/repo/contents/style.css?ref=v2.0',
+				'https://api.github.com/repos/owner/repo/contents/example/style.css',
+				'https://api.github.com/repos/owner/repo/contents/example/style.css?ref=v2.0',
+			),
+			$requests
+		);
+	}
+
+	/**
+	 * @test
+	 */
 	public function upgrader_process_complete() {
 		$updater        = new Inc2734\WP_GitHub_Theme_Updater\Bootstrap( 'twentyseventeen', 'inc2734', 'dummy-twentyseventeen' );
 		$hook_extra_list = array(

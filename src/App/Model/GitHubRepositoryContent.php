@@ -196,22 +196,19 @@ class GitHubRepositoryContent {
 	 * @return array|WP_Error
 	 */
 	protected function _request( $version = null ) {
-		$current = wp_get_theme( $this->theme_name );
-
-		$url = ! $version
-			? sprintf(
-				'https://api.github.com/repos/%1$s/%2$s/contents/%3$s',
-				$this->user_name,
-				$this->repository,
-				preg_replace( '|^([^/]*?/)|', '', $current->get( 'Stylesheet' ) ) . '/style.css'
-			)
-			: sprintf(
-				'https://api.github.com/repos/%1$s/%2$s/contents/%3$s?ref=%4$s',
-				$this->user_name,
-				$this->repository,
-				preg_replace( '|^([^/]*?/)|', '', $current->get( 'Stylesheet' ) ) . '/style.css',
-				$version
-			);
+		// The first directory is the local installation name, not part of the repository path.
+		$path = explode( '/', $this->theme_name );
+		array_shift( $path );
+		$path[] = 'style.css';
+		$url    = sprintf(
+			'https://api.github.com/repos/%1$s/%2$s/contents/%3$s',
+			$this->user_name,
+			$this->repository,
+			implode( '/', array_map( 'rawurlencode', $path ) )
+		);
+		if ( $version ) {
+			$url .= '?ref=' . rawurlencode( $version );
+		}
 
 		// phpcs:disable WordPress.NamingConventions.ValidHookName.UseUnderscores
 		$url = apply_filters(
