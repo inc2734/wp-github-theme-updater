@@ -69,21 +69,16 @@ class GitHubReleases {
 			$transient = array();
 		}
 
-		if ( ! $version && ! empty( $transient['latest'] ) ) {
-			return $transient['latest'];
-		} elseif ( ! empty( $transient[ $version ] ) ) {
-			return $transient[ $version ];
+		$cache_key = $version ? $version : 'latest';
+		if ( ! empty( $transient[ $cache_key ] ) ) {
+			return $transient[ $cache_key ];
 		}
 
 		$response = $this->_request( $version );
 		$response = $this->_retrieve( $response );
 
 		if ( ! is_wp_error( $response ) ) {
-			if ( ! $version ) {
-				$transient['latest'] = $response;
-			} else {
-				$transient[ $version ] = $response;
-			}
+			$transient[ $cache_key ] = $response;
 			set_transient( $this->transient_name, $transient, 60 * 5 );
 		} else {
 			$this->delete_transient();

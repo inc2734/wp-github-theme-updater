@@ -387,7 +387,9 @@ class GitHub_Theme_Updater_Test extends WP_UnitTestCase {
 	 */
 	private function set_protected_property( $object, $name, $value ) {
 		$property = new ReflectionProperty( $object, $name );
-		$property->setAccessible( true );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$property->setAccessible( true );
+		}
 		$property->setValue( $object, $value );
 	}
 }

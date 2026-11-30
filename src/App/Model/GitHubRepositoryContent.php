@@ -69,10 +69,9 @@ class GitHubRepositoryContent {
 			$transient = array();
 		}
 
-		if ( ! $version && ! empty( $transient['latest'] ) ) {
-			return $transient['latest'];
-		} elseif ( ! empty( $transient[ $version ] ) ) {
-			return $transient[ $version ];
+		$cache_key = $version ? $version : 'latest';
+		if ( ! empty( $transient[ $cache_key ] ) ) {
+			return $transient[ $cache_key ];
 		}
 
 		$response = $this->_request( $version );
@@ -80,11 +79,7 @@ class GitHubRepositoryContent {
 
 		// phpcs:disable Generic.CodeAnalysis.EmptyStatement.DetectedElse
 		if ( ! is_wp_error( $response ) ) {
-			if ( ! $version ) {
-				$transient['latest'] = $response;
-			} else {
-				$transient[ $version ] = $response;
-			}
+			$transient[ $cache_key ] = $response;
 			set_transient( $this->transient_name, $transient, 60 * 5 );
 		} else {
 			// @todo Since it is not essential for updating, the cache is not erased by the GItHub API rate limitation measures.
