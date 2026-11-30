@@ -3,35 +3,24 @@ class GitHub_Theme_Updater_Test extends WP_UnitTestCase {
 
 	private $_upgrade_dir;
 	private $_theme_root;
-
-	public function __construct() {
-		parent::__construct();
-
-		$this->_upgrade_dir = untrailingslashit( sys_get_temp_dir() ) . '/upgrade';
-		$this->_theme_root  = untrailingslashit( sys_get_temp_dir() ) . '/themes';
-	}
+	private $_original_theme_directories;
 
 	public function set_up() {
 		parent::set_up();
 
-		global $wp_filesystem;
+		global $wp_filesystem, $wp_theme_directories;
+
+		$fixture                           = trailingslashit( realpath( sys_get_temp_dir() ) ) . uniqid( 'github-theme-updater-', true );
+		$this->_upgrade_dir                = $fixture . '/upgrade';
+		$this->_theme_root                 = $fixture . '/themes';
+		$this->_original_theme_directories = $wp_theme_directories;
+		wp_mkdir_p( $this->_upgrade_dir );
+		wp_mkdir_p( $this->_theme_root . '/twentyseventeen' );
 
 		if ( ! $wp_filesystem ) {
 			include_once( ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php' );
 			include_once( ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php' );
 			$wp_filesystem = new WP_Filesystem_Direct( [] );
-		}
-
-		if ( ! file_exists( $this->_upgrade_dir ) ) {
-			mkdir( $this->_upgrade_dir );
-		}
-
-		if ( ! file_exists( $this->_theme_root ) ) {
-			mkdir( $this->_theme_root );
-		}
-
-		if ( ! file_exists( $this->_theme_root . '/twentyseventeen' ) ) {
-			mkdir( $this->_theme_root . '/twentyseventeen' );
 		}
 
 		$wp_filesystem->put_contents(
@@ -40,21 +29,20 @@ class GitHub_Theme_Updater_Test extends WP_UnitTestCase {
 			0644
 		);
 
+		$wp_filesystem->put_contents( $this->_theme_root . '/twentyseventeen/index.php', '<?php', 0644 );
+		register_theme_directory( $this->_theme_root );
 		add_filter( 'theme_root', [ $this, '_set_theme_root' ] );
 		wp_clean_themes_cache();
 	}
 
 	public function tear_down() {
-		parent::tear_down();
+		global $wp_filesystem, $wp_theme_directories;
 
-		if ( file_exists( $this->_upgrade_dir ) ) {
-			system( 'rm -rf ' . $this->_upgrade_dir );
-		}
-
-		if ( file_exists( $this->_theme_root ) ) {
-			system( 'rm -rf ' . $this->_theme_root );
-		}
 		remove_filter( 'theme_root', [ $this, '_set_theme_root' ] );
+		$wp_theme_directories = $this->_original_theme_directories;
+		$wp_filesystem->delete( dirname( $this->_theme_root ), true );
+		wp_clean_themes_cache();
+		parent::tear_down();
 	}
 
 	public function _set_theme_root() {
