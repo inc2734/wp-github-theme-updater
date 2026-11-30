@@ -19,12 +19,40 @@ class Upgrader {
 	protected $theme_name;
 
 	/**
+	 * Core upgrader currently installing this theme.
+	 *
+	 * @var \Theme_Upgrader|null
+	 */
+	private $install;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param string $theme_name Theme name.
 	 */
 	public function __construct( $theme_name ) {
 		$this->theme_name = $theme_name;
+	}
+
+	/**
+	 * Install over the existing theme, regardless of the ZIP's enclosing directory.
+	 *
+	 * @param array $options Core package options.
+	 * @return array
+	 */
+	public function package_options( $options ) {
+		if ( ( $options['hook_extra']['theme'] ?? null ) !== $this->theme_name || empty( $options['clear_destination'] ) ) {
+			return $options;
+		}
+
+		$themes = wp_get_themes( array( 'errors' => null ) );
+		if ( ! isset( $themes[ $this->theme_name ] ) || $options['destination'] !== $themes[ $this->theme_name ]->get_theme_root() ) {
+			return $options;
+		}
+
+		$options['destination']                      = $themes[ $this->theme_name ]->get_stylesheet_directory();
+		$options['hook_extra']['inc2734_theme_path'] = $this->theme_name;
+		return $options;
 	}
 
 	/**
@@ -35,15 +63,15 @@ class Upgrader {
 	 * @return bool|WP_Error.
 	 */
 	public function pre_install( $bool, $hook_extra ) { // phpcs:ignore Universal.NamingConventions.NoReservedKeywordParameterNames.boolFound
-		if ( ! isset( $hook_extra['theme'] ) || $this->theme_name !== $hook_extra['theme'] ) {
+		if ( ( $hook_extra['theme'] ?? null ) !== $this->theme_name ) {
 			return $bool;
 		}
 
 		global $wp_filesystem;
 
-		$theme_dir = trailingslashit( get_theme_root( $this->theme_name ) ) . $this->theme_name;
-		if ( ! $wp_filesystem->is_writable( $theme_dir ) ) {
-			return new WP_Error();
+		$theme_dir = $wp_filesystem->find_folder( trailingslashit( get_theme_root( $this->theme_name ) ) . $this->theme_name );
+		if ( ! $theme_dir || ! $wp_filesystem->is_writable( $theme_dir ) ) {
+			return new WP_Error( 'theme_not_writable', __( 'The installed theme directory is not writable.', 'inc2734-wp-github-theme-updater' ) );
 		}
 
 		return $bool;
@@ -66,37 +94,64 @@ class Upgrader {
 	}
 
 	/**
-	 * Filters the source file location for the upgrade package.
+	 * Select theme files within the unpacked ZIP, before Core backs up the installation.
 	 *
-	 * @param string      $source        File source location. e.g. /wp-content/upgrade/snow-monkey-EjvQyV/snow-monkey/.
-	 * @param string      $remote_source Remote file source location. e.g. /wp-content/upgrade/snow-monkey-EjvQyV.
-	 * @param WP_Upgrader $install       WP_Upgrader instance.
-	 * @param array       $hook_extra    Extra arguments passed to hooked filters.
-	 * @return $source|WP_Error. e.g. /wp-content/upgrade/snow-monkey/.
+	 * @param string|WP_Error $source        Selected package directory.
+	 * @param string          $remote_source Unpacked ZIP directory.
+	 * @param \WP_Upgrader    $install       Core upgrader.
+	 * @param array           $hook_extra    Upgrade arguments.
+	 * @return string|WP_Error
 	 */
 	public function source_selection( $source, $remote_source, $install, $hook_extra ) {
-		if ( ! isset( $hook_extra['theme'] ) || $this->theme_name !== $hook_extra['theme'] ) {
+		if ( ( $hook_extra['inc2734_theme_path'] ?? null ) !== $this->theme_name ) {
+			return $source;
+		}
+
+		$this->install = $install;
+		if ( is_wp_error( $source ) ) {
 			return $source;
 		}
 
 		global $wp_filesystem;
 
-		$slash_count = substr_count( $this->theme_name, '/' );
-		if ( $slash_count ) {
-			add_action( 'switch_theme', array( $this, '_re_activate' ), 10, 3 );
+		$source = trailingslashit( $source );
+		$parts  = explode( '/', $this->theme_name, 2 );
+		if ( isset( $parts[1] ) && $wp_filesystem->is_file( $source . $parts[1] . '/style.css' ) ) {
+			$source .= $parts[1] . '/';
+		}
+		if ( ! $wp_filesystem->is_file( $source . 'style.css' ) ) {
+			return new WP_Error( 'incompatible_archive_theme_no_style', __( 'The theme package is missing style.css.', 'inc2734-wp-github-theme-updater' ) );
 		}
 
-		$subdir_name = untrailingslashit( str_replace( trailingslashit( $remote_source ), '', $source ) );
-		if ( ! empty( $subdir_name ) && $subdir_name !== $this->theme_name ) {
-			$from_path = untrailingslashit( $source );
-			$to_path   = trailingslashit( $remote_source ) . $this->theme_name;
-			if ( true === $wp_filesystem->move( $from_path, $to_path ) ) {
-				return $to_path;
+		// Core creates its backup root, but not the parent directories of a nested slug.
+		if ( isset( $parts[1], $hook_extra['temp_backup'] ) ) {
+			$backup = $hook_extra['temp_backup'];
+			$path   = $wp_filesystem->wp_content_dir();
+			if ( ! $path ) {
+				return new WP_Error( 'fs_no_content_dir', $install->strings['fs_no_content_dir'] );
 			}
-
-			return new WP_Error();
+			foreach ( explode( '/', 'upgrade-temp-backup/' . $backup['dir'] . '/' . dirname( $backup['slug'] ) ) as $directory ) {
+				$path = trailingslashit( $path ) . $directory;
+				if ( ! $wp_filesystem->is_dir( $path ) && ! $wp_filesystem->mkdir( $path, FS_CHMOD_DIR ) && ! $wp_filesystem->is_dir( $path ) ) {
+					return new WP_Error( 'fs_temp_backup_mkdir', $install->strings['temp_backup_mkdir_failed'] );
+				}
+			}
 		}
-
 		return $source;
+	}
+
+	/**
+	 * Supply the stylesheet identifier before Theme_Upgrader::current_after() checks it.
+	 * Core leaves destination_name empty when given the exact destination.
+	 *
+	 * @param bool|WP_Error $response   Installation response.
+	 * @param array         $hook_extra Upgrade arguments.
+	 * @return bool|WP_Error
+	 */
+	public function set_destination_name( $response, $hook_extra ) {
+		if ( ( $hook_extra['inc2734_theme_path'] ?? null ) === $this->theme_name && $this->install && is_array( $this->install->result ) ) {
+			$this->install->result['destination_name'] = $this->theme_name;
+		}
+		return $response;
 	}
 }

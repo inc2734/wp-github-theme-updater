@@ -258,31 +258,64 @@ class GitHub_Theme_Updater_Test extends WP_UnitTestCase {
 		rename( get_theme_root() . '/twentyseventeen-org', get_theme_root() . '/twentyseventeen' );
 	}
 
+	public static function theme_packages() {
+		return array(
+			'flat ZIP, active parent'            => array( 'example', '', false ),
+			'flat ZIP, active child'             => array( 'example', '', true ),
+			'versioned wrapper'                  => array( 'example', 'release-2.0/', false ),
+			'nested theme in repository archive' => array( 'bundle/example', 'release-2.0/example/', false ),
+			'nested theme with active child'     => array( 'bundle/example', '', true ),
+		);
+	}
+
 	/**
 	 * @test
+	 * @dataProvider theme_packages
 	 */
-	public function upgrader_source_selection() {
-		mkdir( $this->_upgrade_dir . '/twentyseventeen-xxx' );
-		mkdir( $this->_upgrade_dir . '/twentyseventeen-xxx/twentyseventeen2' );
+	public function installs_package_over_the_original_theme( $slug, $prefix, $child_active ) {
+		require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
 
-		$updater  = new Inc2734\WP_GitHub_Theme_Updater\Bootstrap( 'twentyseventeen', 'inc2734', 'dummy-twentyseventeen' );
-		$upgrader = new Inc2734\WP_GitHub_Theme_Updater\App\Model\Upgrader( 'twentyseventeen' );
+		$destination = $this->_theme_root . '/' . $slug;
+		$header      = "/*\nTheme Name: Example\nVersion: 1.0\n*/";
+		wp_mkdir_p( $destination );
+		file_put_contents( $destination . '/style.css', $header );
+		file_put_contents( $destination . '/index.php', '<?php' );
+		wp_mkdir_p( $this->_theme_root . '/example-child' );
+		file_put_contents( $this->_theme_root . '/example-child/style.css', "/*\nTheme Name: Child\nTemplate: $slug\n*/" );
+		wp_clean_themes_cache();
+		$active = $child_active ? 'example-child' : $slug;
+		switch_theme( $active );
+		set_theme_mod( 'updater_fixture', 'saved value' );
 
-		$newsource = $upgrader->source_selection(
-			$this->_upgrade_dir . '/twentyseventeen-xxx/twentyseventeen2',
-			$this->_upgrade_dir . '/twentyseventeen-xxx',
-			false,
-			[ 'theme' => 'twentyseventeen' ]
+		// An unpacked ZIP with either a single wrapper or files at its root.
+		wp_mkdir_p( $this->_upgrade_dir . '/' . $prefix );
+		file_put_contents( $this->_upgrade_dir . '/' . $prefix . 'style.css', str_replace( '1.0', '2.0', $header ) );
+		file_put_contents( $this->_upgrade_dir . '/' . $prefix . 'index.php', '<?php' );
+
+		new Inc2734\WP_GitHub_Theme_Updater\Bootstrap( $slug, 'inc2734', 'fixture' );
+		$install = new Theme_Upgrader( new Automatic_Upgrader_Skin() );
+		$install->init();
+		$install->bulk = true; // Exercise current_after() without enabling maintenance mode.
+		add_filter( 'upgrader_post_install', array( $install, 'current_after' ), 10, 2 );
+		$options = apply_filters(
+			'upgrader_package_options',
+			array(
+				'source'            => $this->_upgrade_dir,
+				'destination'       => $this->_theme_root,
+				'clear_destination' => true,
+				'clear_working'     => true,
+				'hook_extra'        => array( 'theme' => $slug ),
+			)
 		);
-		$this->assertEquals( $this->_upgrade_dir . '/twentyseventeen-xxx/twentyseventeen', $newsource );
-
-		$newsource = $upgrader->source_selection(
-			$this->_upgrade_dir . '/twentyseventeen-xxx/twentyseventeen',
-			$this->_upgrade_dir . '/twentyseventeen-xxx',
-			false,
-			[ 'theme' => 'twentyseventeen' ]
-		);
-		$this->assertEquals( $this->_upgrade_dir . '/twentyseventeen-xxx/twentyseventeen', $newsource );
+		$this->assertSame( $destination, $options['destination'] );
+		$result = $install->install_package( $options );
+		$this->assertNotWPError( $result );
+		$this->assertSame( $slug, $result['destination_name'] );
+		wp_clean_themes_cache();
+		$this->assertSame( '2.0', wp_get_theme( $slug )->get( 'Version' ) );
+		$this->assertSame( $slug, get_template() );
+		$this->assertSame( $active, get_stylesheet() );
+		$this->assertSame( 'saved value', get_theme_mod( 'updater_fixture' ) );
 	}
 
 	/**

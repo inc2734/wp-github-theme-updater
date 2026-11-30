@@ -27,3 +27,11 @@ msgstr "[%1$s] %2$s"
 #: App/Model/Upgrader.php:63
 msgid "Downloading update&#8230;"
 msgstr "更新をダウンロード中&#8230;"
+
+#: App/Model/Upgrader.php:74
+msgid "The installed theme directory is not writable."
+msgstr "インストール済みのテーマディレクトリに書き込めません。"
+
+#: App/Model/Upgrader.php:123
+msgid "The theme package is missing style.css."
+msgstr "テーマパッケージに style.css がありません。"
