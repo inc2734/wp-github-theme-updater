@@ -81,6 +81,36 @@ class GitHub_Theme_Updater_Test extends WP_UnitTestCase {
 
 	/**
 	 * @test
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function themes_screen_offers_updates_requiring_wordpress_72_on_rc3() {
+		if ( ! defined( 'WP_RUN_CORE_TESTS' ) ) {
+			define( 'WP_RUN_CORE_TESTS', true );
+		}
+		$GLOBALS['wp_version']           = '7.2-RC3';
+		$GLOBALS['_wp_tests_wp_version'] = '7.2-RC3';
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		foreach ( array( '7.2', '7.2.0', '7.2.1' ) as $required ) {
+			$updater = $this->get_updater(
+				(object) array( 'tag_name' => '2.0', 'package' => 'https://example.org/theme.zip' ),
+				array( 'requires' => $required )
+			);
+			set_site_transient( 'update_themes', new stdClass() );
+			$updates = get_site_transient( 'update_themes' );
+			$themes  = wp_prepare_themes_for_js( array( 'twentyseventeen' => wp_get_theme( 'twentyseventeen' ) ) );
+			$display = array_column( $themes, 'hasUpdate', 'id' );
+			$offered = '7.2.1' !== $required;
+			$this->assertSame( $offered, isset( $updates->response['twentyseventeen'] ), $required );
+			$this->assertSame( ! $offered, isset( $updates->no_update['twentyseventeen'] ), $required );
+			$this->assertSame( $offered, $display['twentyseventeen'], $required );
+			remove_filter( 'pre_set_site_transient_update_themes', array( $updater, '_pre_set_site_transient_update_themes' ) );
+		}
+	}
+
+	/**
+	 * @test
 	 */
 	public function no_update_when_latest_version_is_installed() {
 		$current = wp_get_theme( 'twentyseventeen' );

@@ -97,8 +97,6 @@ class Bootstrap {
 	 * @return false|array
 	 */
 	public function _pre_set_site_transient_update_themes( $transient ) {
-		global $wp_version;
-
 		if ( ! empty( $transient->no_update[ $this->theme_name ] ) ) {
 			return $transient;
 		}
@@ -152,7 +150,6 @@ class Bootstrap {
 		$current_requires_php = $current->get( 'RequiresPHP' );
 
 		$env_info = array(
-			'wp_version'  => $this->_sanitize_version( $wp_version ),
 			'php_version' => $this->_sanitize_version( PHP_VERSION ),
 		);
 
@@ -242,7 +239,7 @@ class Bootstrap {
 	/**
 	 * If remote version is newer, return true.
 	 *
-	 * @param array $env_info Environment info.
+	 * @param array $env_info Environment info. Omit wp_version to check against the running WordPress installation.
 	 * @param array $current_info Current theme info.
 	 * @param array $new_info New theme info.
 	 * @return bool
@@ -257,11 +254,18 @@ class Bootstrap {
 		// Check whether your current environment meets the WP version required by the new theme.
 		$wp_ok = true;
 		if ( $new_info['requires_wp'] ) {
-			$wp_ok = version_compare(
-				$env_info['wp_version'],
-				$new_info['requires_wp'],
-				'>='
-			);
+			if ( ! isset( $env_info['wp_version'] ) && function_exists( 'is_wp_version_compatible' ) ) {
+				$wp_ok = is_wp_version_compatible( $new_info['requires_wp'] );
+			} else {
+				// Core only accepts the running WP version. Apply its rules to an explicit environment too.
+				list( $version ) = explode( '-', $env_info['wp_version'] ?? get_bloginfo( 'version' ) );
+				$required        = $new_info['requires_wp'];
+				$trimmed         = trim( (string) $required );
+				if ( substr_count( $trimmed, '.' ) > 1 && '.0' === substr( $trimmed, -2 ) ) {
+					$required = substr( $trimmed, 0, -2 );
+				}
+				$wp_ok = version_compare( $version, $required, '>=' );
+			}
 		}
 
 		// Check whether your current environment meets the PHP version required by the new theme.
