@@ -321,6 +321,17 @@ class GitHub_Theme_Updater_Test extends WP_UnitTestCase {
 	/**
 	 * @test
 	 */
+	public function preserves_prior_installation_errors() {
+		$service = new Inc2734\WP_GitHub_Theme_Updater\App\Model\Upgrader( 'example' );
+		$extra   = array( 'theme' => 'example', 'inc2734_theme_path' => 'example' );
+		$error   = new WP_Error( 'earlier_filter', 'Update stopped.' );
+		$this->assertSame( $error, $service->pre_install( $error, $extra ) );
+		$this->assertSame( $error, $service->source_selection( $error, $this->_upgrade_dir, null, $extra ) );
+	}
+
+	/**
+	 * @test
+	 */
 	public function retrieves_the_stylesheet_relative_to_the_repository() {
 		$requests = array();
 		add_filter(

@@ -78,6 +78,7 @@ class Bootstrap {
 		add_filter( 'upgrader_pre_download', array( $upgrader, 'upgrader_pre_download' ), 10, 4 );
 		add_filter( 'upgrader_source_selection', array( $upgrader, 'source_selection' ), 10, 4 );
 		add_filter( 'upgrader_post_install', array( $upgrader, 'set_destination_name' ), 9, 2 );
+		add_filter( 'upgrader_install_package_result', array( $upgrader, 'install_result' ), 10, 2 );
 		add_action( 'upgrader_process_complete', array( $this, '_upgrader_process_complete' ), 10, 2 );
 	}
 

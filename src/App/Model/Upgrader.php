@@ -63,7 +63,7 @@ class Upgrader {
 	 * @return bool|WP_Error.
 	 */
 	public function pre_install( $bool, $hook_extra ) { // phpcs:ignore Universal.NamingConventions.NoReservedKeywordParameterNames.boolFound
-		if ( ( $hook_extra['theme'] ?? null ) !== $this->theme_name ) {
+		if ( is_wp_error( $bool ) || ( $hook_extra['theme'] ?? null ) !== $this->theme_name ) {
 			return $bool;
 		}
 
@@ -153,5 +153,34 @@ class Upgrader {
 			$this->install->result['destination_name'] = $this->theme_name;
 		}
 		return $response;
+	}
+
+	/**
+	 * Preserve the installation error and leave maintenance mode after Core's rollback.
+	 *
+	 * @param array|WP_Error $result     Installation result.
+	 * @param array          $hook_extra Upgrade arguments.
+	 * @return array|WP_Error
+	 */
+	public function install_result( $result, $hook_extra ) {
+		if ( ( $hook_extra['inc2734_theme_path'] ?? null ) !== $this->theme_name || ! $this->install ) {
+			return $result;
+		}
+
+		$install       = $this->install;
+		$this->install = null;
+		if ( is_wp_error( $result ) ) {
+			$install->result = $result;
+			if ( ! $install->bulk && get_stylesheet() === $this->theme_name ) {
+				add_action(
+					'shutdown',
+					static function () use ( $install ) {
+						$install->maintenance_mode( false );
+					},
+					11
+				);
+			}
+		}
+		return $result;
 	}
 }
